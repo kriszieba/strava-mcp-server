@@ -15,8 +15,16 @@ The server exposes the following tools:
 
 - `get_activities(limit: int = 10)`: Get the authenticated athlete's recent activities
 - `get_activities_by_date_range(start_date: str, end_date: str, limit: int = 30)`: Get activities within a specific date range
-- `get_activity_by_id(activity_id: int)`: Get detailed information about a specific activity
+- `get_activity_by_id(activity_id: int, include_streams: bool = False)`: Get detailed information about a specific activity, optionally with time-series stream data
 - `get_recent_activities(days: int = 7, limit: int = 10)`: Get activities from the past X days
+
+**Activity Streams:** Set `include_streams=True` in `get_activity_by_id()` to include time-series data:
+- `time` - Time elapsed in seconds
+- `distance` - Distance traveled in meters
+- `altitude` - Elevation in meters
+- `heartrate` - Heart rate in beats per minute
+- `watts` - Power output in watts
+- `velocity_smooth`, `cadence`, `temp`, `moving`, `grade_smooth`, `latlng`
 
 Dates should be provided in ISO format (`YYYY-MM-DD`).
 
@@ -100,6 +108,8 @@ Once connected, you can ask Claude questions like:
 - "Show me my activities from last week"
 - "What was my longest run in the past month?"
 - "Get details about my latest cycling activity"
+- "Get the heart rate and altitude data for activity 16922259670"
+- "Show me the elevation profile for my last ride"
 
 ## Error Handling
 
