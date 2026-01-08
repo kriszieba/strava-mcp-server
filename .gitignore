@@ -1,2 +1,7 @@
 .env
-src/strava_mcp_server/__pycache__/server.cpython-312.pyc
+
+# Python cache files
+__pycache__/
+*.pyc
+*.pyo
+

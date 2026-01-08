@@ -35,7 +35,10 @@ class StravaClient:
         self.client_secret = client_secret
         self.access_token = None
         self.expires_at = 0
-        self.client = httpx.Client(timeout=30.0)
+
+        # Allow SSL verification bypass for testing (e.g., corporate proxies)
+        verify_ssl = os.environ.get("SSL_VERIFY", "true").lower() != "false"
+        self.client = httpx.Client(timeout=30.0, verify=verify_ssl)
 
     def _ensure_valid_token(self) -> None:
         """Ensure we have a valid access token, refreshing if necessary."""
@@ -104,37 +107,70 @@ class StravaClient:
         activities = self._make_request("athlete/activities", params)
         return self._filter_activities(activities)
 
-    def get_activity(self, activity_id: int) -> dict:
+    def get_activity(self, activity_id: int, include_streams: bool = False, stream_keys: str = "time,distance,altitude,heartrate,watts") -> dict:
         """
         Get detailed information about a specific activity.
 
         Args:
             activity_id: ID of the activity to retrieve
+            include_streams: Whether to include time-series stream data
+            stream_keys: Comma-separated stream types to include (if include_streams=True)
 
         Returns:
-            Activity details
+            Activity details (with optional streams)
         """
         activity = self._make_request(f"activities/{activity_id}")
-        return self._filter_activity(activity)
+        result = self._filter_activity(activity)
+
+        if include_streams:
+            result["streams"] = self.get_activity_streams(activity_id, stream_keys)
+
+        return result
+
+    def get_activity_streams(self, activity_id: int, keys: str = "time,distance,altitude,heartrate,watts") -> dict:
+        """
+        Get time-series data for an activity with second-by-second measurements.
+
+        Args:
+            activity_id: ID of the activity
+            keys: Comma-separated stream types to retrieve. Available types:
+                - time: elapsed seconds from activity start
+                - distance: cumulative distance traveled (meters)
+                - altitude: elevation above sea level (meters)
+                - heartrate: heart rate (bpm)
+                - watts: power output (watts)
+                - velocity_smooth: smoothed velocity data (m/s)
+                - cadence: running cadence or cycling cadence (rpm)
+                - temp: temperature (°C)
+                - latlng: GPS coordinates as [latitude, longitude]
+                - grade_smooth: smoothed gradient (percentage)
+                - moving: boolean indicating if athlete is moving
+
+        Returns:
+            Dictionary with stream types as keys, each containing data array
+        """
+        params = {"keys": keys, "key_by_type": "true"}
+        return self._make_request(f"activities/{activity_id}/streams", params)
 
     def _filter_activity(self, activity: dict) -> dict:
         """Filter activity to only include specific keys and rename with units."""
         # Define field mappings with units
         field_mappings = {
-            "calories": "calories",
-            "distance": "distance_metres",
-            "elapsed_time": "elapsed_time_seconds",
-            "elev_high": "elev_high_metres",
-            "elev_low": "elev_low_metres",
-            "end_latlng": "end_latlng",
-            "average_speed": "average_speed_mps",  # metres per second
-            "max_speed": "max_speed_mps",  # metres per second
-            "moving_time": "moving_time_seconds",
+            "id": "id",  # Activity ID for use with streams
+            "name": "name",  # Keep name for display purposes
             "sport_type": "sport_type",
             "start_date": "start_date",
-            "start_latlng": "start_latlng",
+            "distance": "distance_metres",
+            "elapsed_time": "elapsed_time_seconds",
+            "moving_time": "moving_time_seconds",
+            "average_speed": "average_speed_mps",  # metres per second
+            "max_speed": "max_speed_mps",  # metres per second
             "total_elevation_gain": "total_elevation_gain_metres",
-            "name": "name",  # Keep name for display purposes
+            "elev_high": "elev_high_metres",
+            "elev_low": "elev_low_metres",
+            "calories": "calories",
+            "start_latlng": "start_latlng",
+            "end_latlng": "end_latlng",
         }
 
         # Create a new dictionary with renamed fields
@@ -267,15 +303,27 @@ def get_activities_by_date_range(start_date: str, end_date: str, limit: int = 30
 
 
 @mcp.tool()
-def get_activity_by_id(activity_id: int) -> dict[str, Any]:
+def get_activity_by_id(activity_id: int, include_streams: bool = False) -> dict[str, Any]:
     """
     Get detailed information about a specific activity.
 
     Args:
         activity_id: ID of the activity to retrieve
+        include_streams: Include time-series stream data with second-by-second measurements:
+            - time: elapsed seconds from start
+            - distance: cumulative distance in meters
+            - altitude: elevation in meters
+            - heartrate: heart rate in beats per minute
+            - watts: power output in watts
+            - velocity_smooth: smoothed speed data
+            - cadence: steps/pedal strokes per minute
+            - temp: temperature readings
+            - latlng: GPS coordinates [lat, lng]
+            - grade_smooth: gradient percentage
+            - moving: boolean indicating movement
 
     Returns:
-        Dictionary containing activity details
+        Dictionary containing activity details (with optional streams array data)
     """
     if strava_client is None:
         return {
@@ -283,7 +331,7 @@ def get_activity_by_id(activity_id: int) -> dict[str, Any]:
         }
 
     try:
-        activity = strava_client.get_activity(activity_id)
+        activity = strava_client.get_activity(activity_id, include_streams=include_streams)
         return {"data": activity}
     except Exception as e:
         return {"error": str(e)}
